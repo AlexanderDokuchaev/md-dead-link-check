@@ -21,14 +21,10 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Install Python
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+    - name: Set up uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
-        python-version: ${{ inputs.python_version }}
-
-    - name: Install md-dead-link-check
-      run: pip install md-dead-link-check==${{ inputs.version }}
-      shell: bash
+        enable-cache: false
 
     - name: (PR) Get all changed markdown files
       id: changed-markdown-files
@@ -40,10 +36,18 @@ runs:
 
     - name: (PR) Check links
       if: github.event_name == 'pull_request'
-      run: md-dead-link-check --config=${{ inputs.config }} --hook ${{ steps.changed-markdown-files.outputs.all_changed_files }}
+      env:
+        TOOL_VERSION: ${{ inputs.version }}
+        PYTHON_VERSION: ${{ inputs.python_version }}
+        CONFIG: ${{ inputs.config }}
+      run: uvx --python "$PYTHON_VERSION" "md-dead-link-check@$TOOL_VERSION" --config="$CONFIG" --hook ${{ steps.changed-markdown-files.outputs.all_changed_files }}
       shell: bash
 
     - name: Check all links
       if: github.event_name != 'pull_request'
-      run: md-dead-link-check --config=${{ inputs.config }}
+      env:
+        TOOL_VERSION: ${{ inputs.version }}
+        PYTHON_VERSION: ${{ inputs.python_version }}
+        CONFIG: ${{ inputs.config }}
+      run: uvx --python "$PYTHON_VERSION" "md-dead-link-check@$TOOL_VERSION" --config="$CONFIG"
       shell: bash

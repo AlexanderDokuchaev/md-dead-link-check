@@ -32,7 +32,7 @@ classifiers = [
 Repository = "https://github.com/AlexanderDokuchaev/md-dead-link-check"
 Issues = "https://github.com/AlexanderDokuchaev/md-dead-link-check/issues"
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = ["pytest==9.2.0", "pytest-mock==3.17.0", "pre-commit==4.6.2"]
 
 [build-system]
