@@ -104,6 +104,30 @@ pip install md-dead-link-check
 md-dead-link-check
 ```
 
+### Option 4: Run with uv
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run the checker directly:
+
+```bash
+uvx md-dead-link-check
+```
+
+Or install it as a persistent command:
+
+```bash
+uv tool install md-dead-link-check
+md-dead-link-check
+```
+
+## Development
+
+From the repository root, `uv run` installs the project and its `dev` dependency group automatically:
+
+```bash
+uv run pytest tests
+uv run md-dead-link-check --all
+```
+
 ## Performance
 
 This tool utilizes asynchronous API calls and avoids downloading full web pages,
