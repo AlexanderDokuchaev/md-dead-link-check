@@ -42,7 +42,7 @@ jobs:
   md-dead-link-check:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: AlexanderDokuchaev/md-dead-link-check@v1.3.0
 ```
 
@@ -74,7 +74,7 @@ jobs:
   md-dead-link-check:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: AlexanderDokuchaev/md-dead-link-check@v1.3.0
 ```
 
@@ -91,7 +91,7 @@ jobs:
   md-dead-link-check:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: AlexanderDokuchaev/md-dead-link-check@v1.3.0
 ```
 

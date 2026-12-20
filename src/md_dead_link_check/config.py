@@ -1,13 +1,8 @@
-import sys
+import tomllib
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 from typing import Any
-
-if sys.version_info < (3, 11):
-    import tomli as tomllib
-else:
-    import tomllib
 
 PROJECT_NAME = "md_dead_link_check"
 

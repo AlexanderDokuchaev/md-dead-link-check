@@ -92,7 +92,7 @@ async def process_link(data: LinkWithDelay, session: ClientSession, config: Conf
         return LinkStatus(link, Status.ERROR, str(e))
     except ClientConnectorError as e:
         return LinkStatus(link, Status.ERROR, str(e))
-    except asyncio.TimeoutError:
+    except TimeoutError:
         if TIMEOUT_RESPONSE_CODE in config.catch_response_codes:
             return LinkStatus(link, Status.ERROR, MSG_TIMEOUT)
         return LinkStatus(link, Status.WARNING, MSG_TIMEOUT)
