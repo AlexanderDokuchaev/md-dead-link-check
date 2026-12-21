@@ -39,6 +39,19 @@ def test_symlink_file_selection(repo, monkeypatch):
     assert main() == 0
 
 
+@pytest.mark.parametrize(
+    "contents, section",
+    [("tool = false", "tool"), ("[[tool.md_dead_link_check]]", "tool.md_dead_link_check")],
+)
+def test_invalid_config_section(repo, contents, section, monkeypatch, capfd):
+    Path("pyproject.toml").write_text(contents)
+    monkeypatch.setattr(sys, "argv", ["checker"])
+    assert main() == 2
+    error = capfd.readouterr().err
+    assert f"pyproject.toml: `{section}` must be a TOML table" in error
+    assert "[tool.md_dead_link_check]" in error
+
+
 @pytest.mark.parametrize("args", [["unknown.md"], ["--config", "missing.toml"]])
 def test_missing_input(repo, args, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["checker", *args])

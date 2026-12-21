@@ -2,7 +2,6 @@ import tomllib
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
-from typing import Any
 
 PROJECT_NAME = "md_dead_link_check"
 
@@ -38,7 +37,23 @@ def get_config(root_dir: Path, config_path: Path | None) -> Config:
     if config_path.is_file():
         with open(config_path, "rb") as handle:
             pyproject_toml = tomllib.load(handle)
-        toml_config: dict[str, Any] = pyproject_toml.get("tool", {}).get(PROJECT_NAME, {})
+        tool = pyproject_toml.get("tool", {})
+        if not isinstance(tool, dict):
+            found = "an array" if isinstance(tool, list) else "a single value"
+            msg = (
+                f"{config_path}: `tool` must be a TOML table, but found {found}. "
+                f"Remove the conflicting `tool` definition and put checker settings under [tool.{PROJECT_NAME}]."
+            )
+            raise ValueError(msg)
+
+        toml_config = tool.get(PROJECT_NAME, {})
+        if not isinstance(toml_config, dict):
+            found = "an array" if isinstance(toml_config, list) else "a single value"
+            msg = (
+                f"{config_path}: `tool.{PROJECT_NAME}` must be a TOML table, but found {found}. "
+                f"Use the section header [tool.{PROJECT_NAME}] with single brackets."
+            )
+            raise ValueError(msg)
 
         for key, value in toml_config.items():
             if hasattr(config, key):

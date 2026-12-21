@@ -1,8 +1,8 @@
+import sys
 from argparse import ArgumentParser
 from argparse import Namespace
 from argparse import RawTextHelpFormatter
 from pathlib import Path
-from sys import stderr
 
 from md_dead_link_check.config import get_config
 from md_dead_link_check.helpers import normalize_files
@@ -51,11 +51,11 @@ def main() -> int:
         config = get_config(repo_dir, args.config)
         files = normalize_files(args.files, repo_dir)
     except (OSError, ValueError) as error:
-        print(error, file=stderr)
+        print(error, file=sys.stderr)
         return 2
     missing = sorted(set(files).difference(md_data))
     if missing:
-        print(f"Markdown files not found in repository: {', '.join(missing)}", file=stderr)
+        print(f"Markdown files not found in repository: {', '.join(missing)}", file=sys.stderr)
         return 2
     if not args.hook and not files:
         files = list(md_data)
