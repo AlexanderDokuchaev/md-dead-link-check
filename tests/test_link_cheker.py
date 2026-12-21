@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -343,6 +344,31 @@ def test_symlink_resolution(tmp_path, link, message):
     files = [source, Path("alias.md"), Path("content.txt"), Path("tracked.txt"), Path("outside.txt")]
     result = link_checker.check_path_links(markdowns, root, Config(), files)
     assert result == [StatusInfo(info, Status.ERROR if message else Status.OK, message)]
+
+
+@pytest.mark.parametrize(
+    "candidate, expected",
+    (
+        ("jump/guide.md", "docs/deep/guide.md"),
+        ("jump/../guide.md", "docs/guide.md"),
+        ("jump/../../guide.md", "guide.md"),
+        ("jump/../next/../guide.md", "assets/guide.md"),
+    ),
+)
+def test_resolve_candidate_with_windows_normalization(tmp_path, monkeypatch, candidate, expected):
+    (tmp_path / "docs/deep").mkdir(parents=True)
+    (tmp_path / "assets/deep").mkdir(parents=True)
+    (tmp_path / "jump").symlink_to("docs/deep", target_is_directory=True)
+    (tmp_path / "docs/next").symlink_to("../assets/deep", target_is_directory=True)
+    target = tmp_path / expected
+    target.touch()
+    resolve = Path.resolve
+
+    def normalize_then_resolve(path, strict=False):
+        return resolve(Path(os.path.normpath(path)), strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", normalize_then_resolve)
+    assert link_checker._resolve_candidate(tmp_path / candidate) == resolve(target)
 
 
 @pytest.mark.parametrize("link", ["jump/../guide.md", "/jump/../guide.md"])

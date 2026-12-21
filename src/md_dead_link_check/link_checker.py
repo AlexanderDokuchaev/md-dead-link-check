@@ -188,6 +188,20 @@ def _index_repo_paths(files_in_repo: list[Path]) -> set[Path]:
     return paths
 
 
+def _resolve_candidate(candidate: Path) -> Path:
+    """Follow symlinks before each '..', even on Windows where resolve normalizes first."""
+    if ".." not in candidate.parts:
+        return candidate.resolve()
+
+    current = Path(candidate.anchor)
+    for part in candidate.parts[1:]:
+        if part == "..":
+            current = current.resolve().parent
+        else:
+            current /= part
+    return current.resolve()
+
+
 def check_path_links(
     md_data: dict[str, MarkdownInfo], root_dir: Path, config: Config, files_in_repo: list[Path]
 ) -> list[StatusInfo]:
@@ -226,7 +240,8 @@ def check_path_links(
                 try:
                     base = root_dir if split_result.path.startswith("/") else md_abs_path.parent
                     candidate = base / path.lstrip("/")
-                    candidate.resolve().relative_to(root_dir)
+                    resolved = _resolve_candidate(candidate)
+                    resolved.relative_to(root_dir)
                     rel_path = Path(os.path.normpath(candidate)).relative_to(root_dir)
                 except (OSError, RuntimeError, ValueError):
                     ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
@@ -241,7 +256,7 @@ def check_path_links(
                     if repo_paths is None:
                         repo_paths = _index_repo_paths(files_in_repo)
                     if rel_path not in repo_paths:
-                        message = MSG_PATH_NOT_ADDED if candidate.exists() else MSG_PATH_NOT_FOUND
+                        message = MSG_PATH_NOT_ADDED if resolved.exists() else MSG_PATH_NOT_FOUND
                         ret.append(StatusInfo(md_link, Status.ERROR, message))
                         continue
 
