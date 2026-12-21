@@ -153,10 +153,6 @@ For further technical details, you can refer to the
 > link retrieval attempts may time out without indicating a failure.
 > To help diagnose this issue, use the `--warn` argument to log all processed links.
 
-Use `md-dead-link-check --debug` to print per-host throttling details and link statistics to stderr.
-Repeated web URLs share one check. The final totals count every checked occurrence, including local links,
-and group errors and warnings separately by message.
-
 ## Configuration
 
 This tool seamlessly integrates with your project's `pyproject.toml` file for configuration.
