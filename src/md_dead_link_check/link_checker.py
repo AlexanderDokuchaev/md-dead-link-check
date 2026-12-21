@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from enum import Enum
 from fnmatch import fnmatch
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import unquote
 from urllib.parse import urlsplit
 
 from aiohttp import ClientSession
+from aiohttp import ClientTimeout
 from aiohttp.client_exceptions import ClientConnectorError
 from aiohttp.client_exceptions import ClientResponseError
 
@@ -58,6 +60,13 @@ class LinkWithDelay:
     delay: int
 
 
+class _RequestOptions(TypedDict):
+    url: str
+    allow_redirects: bool
+    timeout: ClientTimeout
+    ssl: bool
+
+
 async def process_link(data: LinkWithDelay, session: ClientSession, config: Config) -> LinkStatus:
     """Asynchronously processes a link to check its status and gather information.
     Timeout is not interpolated as error, because timeout often occur due to temporary server issues and
@@ -66,10 +75,10 @@ async def process_link(data: LinkWithDelay, session: ClientSession, config: Conf
     link = data.link
     delay = data.delay
 
-    kwargs = {
+    kwargs: _RequestOptions = {
         "url": link,
         "allow_redirects": True,
-        "timeout": config.timeout,
+        "timeout": ClientTimeout(total=config.timeout),
         "ssl": config.validate_ssl,
     }
 

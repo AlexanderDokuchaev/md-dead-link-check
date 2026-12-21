@@ -33,7 +33,7 @@ Repository = "https://github.com/AlexanderDokuchaev/md-dead-link-check"
 Issues = "https://github.com/AlexanderDokuchaev/md-dead-link-check/issues"
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "pytest-mock==3.17.0", "pre-commit==4.6.2"]
+dev = ["pytest==9.2.0", "pytest-mock==3.17.0", "pre-commit==4.6.2", "ty==1.5.0"]
 
 [build-system]
 requires = ["hatchling"]
@@ -68,11 +68,8 @@ extend-select = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**.py" = ["INP"]
 
-[tool.mypy]
-follow_imports = "silent"
-strict = true
-explicit_package_bases = true
-ignore_missing_imports = true
+[tool.ty.src]
+include = ["src"]
 
 [tool.md_dead_link_check]
 exclude_files = ["tests/test_md_files/fail.md"]
