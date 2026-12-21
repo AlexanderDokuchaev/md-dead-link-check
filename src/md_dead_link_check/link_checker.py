@@ -225,9 +225,9 @@ def check_path_links(
             else:
                 try:
                     base = root_dir if split_result.path.startswith("/") else md_abs_path.parent
-                    abs_path = Path(os.path.normpath(base / path.lstrip("/")))
-                    rel_path = abs_path.relative_to(root_dir)
-                    abs_path.resolve().relative_to(root_dir)
+                    candidate = base / path.lstrip("/")
+                    candidate.resolve().relative_to(root_dir)
+                    rel_path = Path(os.path.normpath(candidate)).relative_to(root_dir)
                 except (OSError, RuntimeError, ValueError):
                     ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
                     continue
@@ -241,7 +241,7 @@ def check_path_links(
                     if repo_paths is None:
                         repo_paths = _index_repo_paths(files_in_repo)
                     if rel_path not in repo_paths:
-                        message = MSG_PATH_NOT_ADDED if abs_path.exists() else MSG_PATH_NOT_FOUND
+                        message = MSG_PATH_NOT_ADDED if candidate.exists() else MSG_PATH_NOT_FOUND
                         ret.append(StatusInfo(md_link, Status.ERROR, message))
                         continue
 

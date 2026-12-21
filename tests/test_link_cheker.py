@@ -345,6 +345,26 @@ def test_symlink_resolution(tmp_path, link, message):
     assert result == [StatusInfo(info, Status.ERROR if message else Status.OK, message)]
 
 
+@pytest.mark.parametrize("link", ["jump/../guide.md", "/jump/../guide.md"])
+def test_parent_after_symlink_outside_repo(tmp_path, link):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (tmp_path / "deep").mkdir()
+    (tmp_path / "guide.md").touch()
+    (root / "jump").symlink_to("../deep", target_is_directory=True)
+    (root / "guide.md").touch()
+
+    source = Path("index.md")
+    guide = Path("guide.md")
+    info = LinkInfo(link, source, 1)
+    markdowns = {
+        source.as_posix(): MarkdownInfo(source, links=[info]),
+        guide.as_posix(): MarkdownInfo(guide),
+    }
+    result = link_checker.check_path_links(markdowns, root, Config(), [source, guide, Path("jump")])
+    assert result == [StatusInfo(info, Status.ERROR, "Path not found")]
+
+
 def test_exclude_files():
     path = "tests/test_md_files/fail.md"
     root_dir = Path(__file__).parent.parent
