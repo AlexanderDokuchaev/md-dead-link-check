@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
 from fnmatch import fnmatch
 from pathlib import Path
+from urllib.parse import unquote
 from urllib.parse import urlsplit
 
 from aiohttp import ClientSession
@@ -175,10 +177,38 @@ def check_web_links(md_data: dict[str, MarkdownInfo], config: Config, files: lis
     return ret
 
 
+def _index_repo_paths(files_in_repo: list[Path]) -> set[Path]:
+    paths: set[Path] = set()
+    for file_path in files_in_repo:
+        paths.add(file_path)
+        parent = file_path.parent
+        while parent not in paths:
+            paths.add(parent)
+            parent = parent.parent
+    return paths
+
+
+def _resolve_candidate(candidate: Path) -> Path:
+    """Follow symlinks before each '..', even on Windows where resolve normalizes first."""
+    if ".." not in candidate.parts:
+        return candidate.resolve()
+
+    current = Path(candidate.anchor)
+    for part in candidate.parts[1:]:
+        if part == "..":
+            current = current.resolve().parent
+        else:
+            current /= part
+    return current.resolve()
+
+
 def check_path_links(
     md_data: dict[str, MarkdownInfo], root_dir: Path, config: Config, files_in_repo: list[Path]
 ) -> list[StatusInfo]:
     ret: list[StatusInfo] = []
+
+    root_dir = root_dir.resolve()
+    repo_paths: set[Path] | None = None
 
     for md_file, md_file_info in md_data.items():
         if any(fnmatch(md_file, p) for p in config.exclude_files):
@@ -199,26 +229,21 @@ def check_path_links(
 
             if split_result.scheme or split_result.netloc:
                 continue
-            fragment = split_result.fragment.lower()
+            path = unquote(split_result.path)
+            fragment = unquote(split_result.fragment).lower()
 
-            if not split_result.path:
+            if not path:
                 if fragment not in md_file_info.fragments:
                     ret.append(StatusInfo(md_link, Status.ERROR, MSG_FRAGMENT_NOT_FOUND))
                     continue
             else:
                 try:
-                    if split_result.path.startswith("/"):
-                        # path from git root dir
-                        abs_path = root_dir / split_result.path[1:]
-                        rel_path = Path(split_result.path[1:])
-                    else:
-                        abs_path = (md_abs_path.parent / split_result.path).resolve()
-                        rel_path = abs_path.relative_to(root_dir)
-                except ValueError:
-                    ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
-                    continue
-
-                if abs_path.as_posix() != abs_path.resolve().as_posix():
+                    base = root_dir if split_result.path.startswith("/") else md_abs_path.parent
+                    candidate = base / path.lstrip("/")
+                    resolved = _resolve_candidate(candidate)
+                    resolved.relative_to(root_dir)
+                    rel_path = Path(os.path.normpath(candidate)).relative_to(root_dir)
+                except (OSError, RuntimeError, ValueError):
                     ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
                     continue
 
@@ -228,11 +253,11 @@ def check_path_links(
                         ret.append(StatusInfo(md_link, Status.ERROR, MSG_FRAGMENT_NOT_FOUND))
                         continue
                 else:
-                    if not any(f == rel_path or rel_path in f.parents for f in files_in_repo):
-                        if abs_path.exists():
-                            ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_ADDED))
-                        else:
-                            ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
+                    if repo_paths is None:
+                        repo_paths = _index_repo_paths(files_in_repo)
+                    if rel_path not in repo_paths:
+                        message = MSG_PATH_NOT_ADDED if resolved.exists() else MSG_PATH_NOT_FOUND
+                        ret.append(StatusInfo(md_link, Status.ERROR, message))
                         continue
 
             ret.append(StatusInfo(md_link, Status.OK))
