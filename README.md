@@ -46,9 +46,6 @@ jobs:
       - uses: AlexanderDokuchaev/md-dead-link-check@v1.3.0
 ```
 
-The current Action source passes `--debug` by default for pull requests and full scans. Set `debug: 'false'`
-under `with:` to omit the flag when using a checker that does not support it, including `1.3.0`.
-
 ### Option 2: Pre-Commit
 
 Adding to your `.pre-commit-config.yaml` to integrate in [pre-commit](https://pre-commit.com/) tool
