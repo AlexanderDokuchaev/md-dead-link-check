@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientSession
 from aiohttp import ClientTimeout
+from aiohttp import TCPConnector
 from aiohttp.client_exceptions import ClientConnectorError
 from aiohttp.client_exceptions import ClientResponseError
 
@@ -54,12 +55,6 @@ class LinkStatus:
     msg: str | None = None
 
 
-@dataclass
-class LinkWithDelay:
-    link: str
-    delay: int
-
-
 class _RequestOptions(TypedDict):
     url: str
     allow_redirects: bool
@@ -67,14 +62,11 @@ class _RequestOptions(TypedDict):
     ssl: bool
 
 
-async def process_link(data: LinkWithDelay, session: ClientSession, config: Config) -> LinkStatus:
+async def process_link(link: str, session: ClientSession, config: Config) -> LinkStatus:
     """Asynchronously processes a link to check its status and gather information.
     Timeout is not interpolated as error, because timeout often occur due to temporary server issues and
     retrying the request might be more appropriate than treating it as an immediate failure.
     """
-    link = data.link
-    delay = data.delay
-
     kwargs: _RequestOptions = {
         "url": link,
         "allow_redirects": True,
@@ -83,18 +75,14 @@ async def process_link(data: LinkWithDelay, session: ClientSession, config: Conf
     }
 
     try:
-        # Use delay to avoid rate limiting (429: Too Many Requests)
-        if delay:
-            await asyncio.sleep(delay)
+        if not any(fnmatch(link, pattern) for pattern in config.force_get_requests_for_links):
+            async with session.head(**kwargs) as response:
+                if response.status != 404:
+                    response.raise_for_status()
+                    return LinkStatus(link, Status.OK)
 
-        if any(fnmatch(link, p) for p in config.force_get_requests_for_links):
-            response = await session.get(**kwargs)
-        else:
-            response = await session.head(**kwargs)
-            if response.status == 404:
-                # Some web sites are not supports head request and return 404 code
-                response = await session.get(**kwargs)
-        response.raise_for_status()
+        async with session.get(**kwargs) as response:
+            response.raise_for_status()
     except ClientResponseError as e:
         if not config.catch_response_codes or e.status in config.catch_response_codes:
             return LinkStatus(link, Status.ERROR, f"{e.status}: {e.message}")
@@ -115,39 +103,30 @@ async def process_link(data: LinkWithDelay, session: ClientSession, config: Conf
     return LinkStatus(link, Status.OK)
 
 
-async def async_check_links(links: list[LinkWithDelay], config: Config) -> list[LinkStatus]:
-    async with ClientSession(trust_env=True) as session:
-        return await asyncio.gather(*[process_link(li, session, config) for li in links])
+async def async_check_links(links: list[str], config: Config) -> list[LinkStatus]:
+    indices_by_host: dict[str, list[int]] = defaultdict(list)
+    for index, link in enumerate(links):
+        indices_by_host[urlsplit(link).hostname or ""].append(index)
 
+    results: dict[int, LinkStatus] = {}
+    group_size = config.throttle_groups
+    connector = TCPConnector(limit=100, limit_per_host=group_size)
+    async with ClientSession(connector=connector, trust_env=True) as session:
 
-def calculate_delay(counter: int, config: Config) -> int:
-    return int(min(counter // config.throttle_groups * config.throttle_delay, config.throttle_max_delay))
+        async def check_host(indices: list[int]) -> None:
+            remaining_delay = config.throttle_max_delay
+            for start in range(0, len(indices), group_size):
+                if start and remaining_delay and config.throttle_delay:
+                    delay = min(config.throttle_delay, remaining_delay)
+                    await asyncio.sleep(delay)
+                    remaining_delay -= delay
 
+                batch = indices[start : start + group_size]
+                statuses = await asyncio.gather(*(process_link(links[index], session, config) for index in batch))
+                results.update(zip(batch, statuses, strict=True))
 
-def generate_delays_for_one_domain_links(links: list[str], config: Config) -> list[LinkWithDelay]:
-    domain_requests_counter: dict[str, int] = defaultdict(int)
-    ret: list[LinkWithDelay] = []
-
-    for link in links:
-        domain = urlsplit(link).netloc
-        delay = calculate_delay(domain_requests_counter[domain], config)
-        ret.append(LinkWithDelay(link, delay))
-        domain_requests_counter[domain] += 1
-
-    enabled_throttling = {d: num - 1 for d, num in domain_requests_counter.items() if num - 1 > config.throttle_groups}
-    if enabled_throttling:
-        print("Throttling applied to limit request frequency:")
-        for domain, num_request in enabled_throttling.items():
-            if num_request > config.throttle_groups:
-                max_delay = calculate_delay(num_request, config)
-                print(f" - Domain:         {domain}")
-                print(f"   Requests count: {num_request}")
-                if max_delay == config.throttle_max_delay:
-                    print(f"   Maximum delay:  {max_delay} seconds (reached throttle_max_delay)")
-                else:
-                    print(f"   Maximum delay:  {max_delay} seconds")
-
-    return ret
+        await asyncio.gather(*(check_host(indices) for indices in indices_by_host.values()))
+    return [results[index] for index in range(len(links))]
 
 
 def check_web_links(md_data: dict[str, MarkdownInfo], config: Config, files: list[str]) -> list[StatusInfo]:
@@ -174,9 +153,8 @@ def check_web_links(md_data: dict[str, MarkdownInfo], config: Config, files: lis
                 web_links.append(li)
 
     # Check only unique links
-    unique_links = list(set(li.link for li in web_links))
-    links_with_delay = generate_delays_for_one_domain_links(unique_links, config)
-    links_status = asyncio.run(async_check_links(links_with_delay, config))
+    unique_links = list(dict.fromkeys(li.link for li in web_links))
+    links_status = asyncio.run(async_check_links(unique_links, config))
 
     links_status_dict = {li.link: li for li in links_status}
 

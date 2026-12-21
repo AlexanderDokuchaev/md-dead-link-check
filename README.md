@@ -166,9 +166,9 @@ If empty, all codes greater than 400 will be marked as failures. Default: `[404,
 - force_get_requests_for_links: List of links for which the tool will use `GET` requests during checks. Default: `[]`.
 - check_web_links: Toggle web link checks on or off. Default: `true`.
 - validate_ssl: Toggles whether to validate SSL certificates when checking web links. Default: `true`.
-- throttle_groups: Number of domain groups to divide requests across for throttling. Default: `100` seconds.
-- throttle_delay: Time to wait between requests, scaled by domain load and group size. Default: `20` seconds.
-- throttle_max_delay: Maximum allowable delay (in seconds) for throttling a single domain. Default: `100` seconds.
+- throttle_groups: Maximum number of unique links checked together per hostname. Default: `100`.
+- throttle_delay: Pause between completed groups and the next group on the same hostname. Default: `20` seconds.
+- throttle_max_delay: Maximum total pause time per hostname per run, excluding request time. Default: `100` seconds.
 
 > [!TIP]
 > Leverage wildcard patterns ([fnmatch](https://docs.python.org/3/library/fnmatch.html) syntax) for
@@ -202,22 +202,30 @@ You can modify this behavior and configure how the tool handles different status
 catch_response_codes = [404, 410, 429, 500]
 ```
 
-### Throttling Mechanism
+### Per-Host Batches
 
-To prevent your requests from overwhelming a website and potentially getting you blocked, this tool implements
-a throttling mechanism. This mechanism limits the number of requests that can be made in a given period.
+The checker processes different hostnames concurrently. For each hostname, it checks up to `throttle_groups`
+links at once and waits for every check in the group to finish before pausing. A `HEAD` request followed by
+a `GET` retry counts as one link check. There is no pause before the first group or after the last one.
 
-You can control the following parameters to fine-tune request throttling:
+The shared `aiohttp.TCPConnector` allows up to 100 simultaneous connections across all hosts and up to
+`throttle_groups` per endpoint. These limits control concurrency, not requests per second.
 
 ```toml
-throttle_groups = 40  # default: 100
-throttle_delay = 30  # default: 20
-throttle_max_delay = 240  # default: 100
+[tool.md_dead_link_check]
+throttle_groups = 2
+throttle_delay = 5
+throttle_max_delay = 7
 ```
+
+With eight links on one hostname, the checker runs four pairs. It pauses for 5 seconds after the first pair
+and 2 seconds after the second, using the full 7-second budget. The last two pairs run without a pause
+between them. Other hostnames have their own budgets. Setting either delay to `0` disables pauses but
+keeps the group size limit.
 
 ### Filter Links to Check
 
-By filtering out non-critical links and files, you can stay within rate limits while throttling requests.
+Filtering out non-critical links and files can reduce the number of requests.
 
 #### Exclude Links by Pattern
 

@@ -5,6 +5,8 @@ import pytest
 from git import Repo
 
 from md_dead_link_check.__main__ import main
+from md_dead_link_check.config import Config
+from md_dead_link_check.config import get_config
 from md_dead_link_check.link_checker import LinkStatus
 from md_dead_link_check.link_checker import Status
 
@@ -21,12 +23,21 @@ def repo(tmp_path, monkeypatch):
 @pytest.mark.parametrize("name", ["README.md", "./README.md", "absolute"])
 def test_web_file_selection(repo, name, monkeypatch):
     async def check(links, config):
-        return [LinkStatus(item.link, Status.ERROR, "404") for item in links]
+        return [LinkStatus(link, Status.ERROR, "404") for link in links]
 
     filename = str(Path("README.md").resolve()) if name == "absolute" else name
     monkeypatch.setattr(sys, "argv", ["checker", filename])
     monkeypatch.setattr("md_dead_link_check.link_checker.async_check_links", check)
     assert main() == 1
+
+
+def test_throttle_config(tmp_path):
+    defaults = get_config(tmp_path, None)
+    assert (defaults.throttle_groups, defaults.throttle_delay, defaults.throttle_max_delay) == (100, 20, 100)
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.md_dead_link_check]\nthrottle_groups = 2\nthrottle_delay = 5\nthrottle_max_delay = 7\n"
+    )
+    assert get_config(tmp_path, None) == Config(throttle_groups=2, throttle_delay=5, throttle_max_delay=7)
 
 
 def test_symlink_file_selection(repo, monkeypatch):
