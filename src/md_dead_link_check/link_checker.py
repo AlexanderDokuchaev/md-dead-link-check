@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
@@ -223,9 +224,10 @@ def check_path_links(
                     continue
             else:
                 try:
-                    base = root_dir if path.startswith("/") else md_abs_path.parent
-                    abs_path = (base / path.lstrip("/")).resolve()
+                    base = root_dir if split_result.path.startswith("/") else md_abs_path.parent
+                    abs_path = Path(os.path.normpath(base / path.lstrip("/")))
                     rel_path = abs_path.relative_to(root_dir)
+                    abs_path.resolve().relative_to(root_dir)
                 except (OSError, RuntimeError, ValueError):
                     ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
                     continue
