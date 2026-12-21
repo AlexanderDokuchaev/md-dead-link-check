@@ -1,4 +1,3 @@
-import os
 import sys
 from pathlib import Path
 
@@ -82,8 +81,7 @@ def summary(status: list[StatusInfo], print_warn: bool, print_all: bool, no_colo
 
 
 def normalize_files(files: list[str], repo_dir: Path) -> list[str]:
-    """Set file names to relative git root directory."""
-    cwd = Path(os.getcwd())
-    if cwd != repo_dir:
-        return [(cwd / f).resolve().relative_to(repo_dir).as_posix() for f in files]
-    return files
+    """Return Git-relative paths without dereferencing file symlinks."""
+    return [
+        (Path(filename).parent.resolve() / Path(filename).name).relative_to(repo_dir).as_posix() for filename in files
+    ]

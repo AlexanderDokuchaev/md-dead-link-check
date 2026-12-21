@@ -8,7 +8,7 @@ inputs:
   config:
     description: 'Config toml file'
     required: false
-    default: 'pyproject.toml'
+    default: ''
   version:
     description: 'Version of package'
     required: false
@@ -40,7 +40,7 @@ runs:
         TOOL_VERSION: ${{ inputs.version }}
         PYTHON_VERSION: ${{ inputs.python_version }}
         CONFIG: ${{ inputs.config }}
-      run: uvx --python "$PYTHON_VERSION" "md-dead-link-check@$TOOL_VERSION" --config="$CONFIG" --hook ${{ steps.changed-markdown-files.outputs.all_changed_files }}
+      run: uvx --python "$PYTHON_VERSION" "md-dead-link-check@$TOOL_VERSION" ${CONFIG:+--config="$CONFIG"} --hook ${{ steps.changed-markdown-files.outputs.all_changed_files }}
       shell: bash
 
     - name: Check all links
@@ -49,5 +49,5 @@ runs:
         TOOL_VERSION: ${{ inputs.version }}
         PYTHON_VERSION: ${{ inputs.python_version }}
         CONFIG: ${{ inputs.config }}
-      run: uvx --python "$PYTHON_VERSION" "md-dead-link-check@$TOOL_VERSION" --config="$CONFIG"
+      run: uvx --python "$PYTHON_VERSION" "md-dead-link-check@$TOOL_VERSION" ${CONFIG:+--config="$CONFIG"}
       shell: bash

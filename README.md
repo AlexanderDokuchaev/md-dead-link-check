@@ -119,6 +119,12 @@ uv tool install md-dead-link-check
 md-dead-link-check
 ```
 
+### Selecting Files
+
+Run `md-dead-link-check ./README.md` to check external links in one file. Internal links are always checked
+across the repository. Relative and absolute paths are supported. Use `--untrack` to include untracked files.
+An unknown input file or missing explicit `--config` file returns exit code `2`. Dead links return `1`.
+
 ## Development
 
 From the repository root, `uv run` installs the project and its `dev` dependency group automatically:
