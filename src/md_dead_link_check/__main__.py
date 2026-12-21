@@ -37,6 +37,9 @@ def args_parser() -> Namespace:
         ),
     )
     parser.add_argument("--warn", "-w", action="store_true", help="Show warning messages.")
+    parser.add_argument(
+        "--debug", action="store_true", help="Show throttling, link counts and errors by type on stderr."
+    )
     parser.add_argument("--all", "-a", action="store_true", help="Show all links.")
     parser.add_argument("--no-color", "-nc", action="store_true", help="Disable coloring of output.")
     parser.add_argument("--untrack", action="store_true", help="Check untracked files.")
@@ -60,9 +63,9 @@ def main() -> int:
     if not args.hook and not files:
         files = list(md_data)
 
-    status_list = check_all_links(md_data, config, repo_dir, files, files_in_repo)
-    err_num = summary(status_list, args.warn, args.all, args.no_color)
+    status_list = check_all_links(md_data, config, repo_dir, files, files_in_repo, debug=args.debug)
 
+    err_num = summary(status_list, args.warn, args.all, args.no_color, debug=args.debug)
     return int(err_num != 0)
 
 

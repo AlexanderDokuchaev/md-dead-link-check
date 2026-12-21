@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
@@ -103,7 +104,7 @@ async def process_link(link: str, session: ClientSession, config: Config) -> Lin
     return LinkStatus(link, Status.OK)
 
 
-async def async_check_links(links: list[str], config: Config) -> list[LinkStatus]:
+async def async_check_links(links: list[str], config: Config, *, debug: bool = False) -> list[LinkStatus]:
     indices_by_host: dict[str, list[int]] = defaultdict(list)
     for index, link in enumerate(links):
         indices_by_host[urlsplit(link).hostname or ""].append(index)
@@ -113,11 +114,23 @@ async def async_check_links(links: list[str], config: Config) -> list[LinkStatus
     connector = TCPConnector(limit=100, limit_per_host=group_size)
     async with ClientSession(connector=connector, trust_env=True) as session:
 
-        async def check_host(indices: list[int]) -> None:
+        async def check_host(host: str, indices: list[int]) -> None:
             remaining_delay = config.throttle_max_delay
+            if debug and len(indices) > group_size:
+                print(
+                    f"Throttling {host}: {len(indices)} links, batch size {group_size}, "
+                    f"delay {config.throttle_delay}s, total delay limit {remaining_delay}s",
+                    file=sys.stderr,
+                )
             for start in range(0, len(indices), group_size):
                 if start and remaining_delay and config.throttle_delay:
                     delay = min(config.throttle_delay, remaining_delay)
+                    if debug:
+                        print(
+                            f"Throttling {host}: {start}/{len(indices)} links checked, pausing for {delay}s "
+                            f"({remaining_delay - delay}s remaining after pause)",
+                            file=sys.stderr,
+                        )
                     await asyncio.sleep(delay)
                     remaining_delay -= delay
 
@@ -125,11 +138,13 @@ async def async_check_links(links: list[str], config: Config) -> list[LinkStatus
                 statuses = await asyncio.gather(*(process_link(links[index], session, config) for index in batch))
                 results.update(zip(batch, statuses, strict=True))
 
-        await asyncio.gather(*(check_host(indices) for indices in indices_by_host.values()))
+        await asyncio.gather(*(check_host(host, indices) for host, indices in indices_by_host.items()))
     return [results[index] for index in range(len(links))]
 
 
-def check_web_links(md_data: dict[str, MarkdownInfo], config: Config, files: list[str]) -> list[StatusInfo]:
+def check_web_links(
+    md_data: dict[str, MarkdownInfo], config: Config, files: list[str], *, debug: bool = False
+) -> list[StatusInfo]:
     ret: list[StatusInfo] = []
 
     web_links: list[LinkInfo] = []
@@ -154,7 +169,9 @@ def check_web_links(md_data: dict[str, MarkdownInfo], config: Config, files: lis
 
     # Check only unique links
     unique_links = list(dict.fromkeys(li.link for li in web_links))
-    links_status = asyncio.run(async_check_links(unique_links, config))
+    if debug:
+        print(f"Checking {len(unique_links)} unique web URLs from {len(web_links)} occurrences", file=sys.stderr)
+    links_status = asyncio.run(async_check_links(unique_links, config, debug=debug))
 
     links_status_dict = {li.link: li for li in links_status}
 
@@ -252,10 +269,16 @@ def check_path_links(
 
 
 def check_all_links(
-    md_data: dict[str, MarkdownInfo], config: Config, root_dir: Path, files: list[str], files_in_repo: list[Path]
+    md_data: dict[str, MarkdownInfo],
+    config: Config,
+    root_dir: Path,
+    files: list[str],
+    files_in_repo: list[Path],
+    *,
+    debug: bool = False,
 ) -> list[StatusInfo]:
     status_list: list[StatusInfo] = []
     if config.check_web_links:
-        status_list.extend(check_web_links(md_data, config, files))
+        status_list.extend(check_web_links(md_data, config, files, debug=debug))
     status_list.extend(check_path_links(md_data, root_dir, config, files_in_repo))
     return sorted(status_list)

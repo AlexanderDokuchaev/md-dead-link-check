@@ -1,6 +1,8 @@
 import sys
+from collections import Counter
 from pathlib import Path
 
+from md_dead_link_check.link_checker import MSG_UNKNOWN_ERROR
 from md_dead_link_check.link_checker import Status
 from md_dead_link_check.link_checker import StatusInfo
 
@@ -37,7 +39,22 @@ class SpecSymbols:
                 setattr(self, key, "")
 
 
-def summary(status: list[StatusInfo], print_warn: bool, print_all: bool, no_color: bool) -> int:
+def print_debug_summary(results: list[StatusInfo]) -> None:
+    counts = Counter(result.status for result in results)
+    print(
+        f"Links checked: {len(results)} occurrences "
+        f"(OK: {counts[Status.OK]}, warnings: {counts[Status.WARNING]}, errors: {counts[Status.ERROR]})",
+        file=sys.stderr,
+    )
+    for status, label in ((Status.ERROR, "Errors"), (Status.WARNING, "Warnings")):
+        if counts[status]:
+            messages = Counter(result.msg or MSG_UNKNOWN_ERROR for result in results if result.status == status)
+            print(f"{label} by message:", file=sys.stderr)
+            for message, count in messages.most_common():
+                print(f"  {count} x {message}", file=sys.stderr)
+
+
+def summary(status: list[StatusInfo], print_warn: bool, print_all: bool, no_color: bool, *, debug: bool = False) -> int:
     """Print summary.
     Returns 0 if not found any error, otherwise 1.
     """
@@ -71,6 +88,11 @@ def summary(status: list[StatusInfo], print_warn: bool, print_all: bool, no_colo
             f"To more information visit "
             "https://github.com/AlexanderDokuchaev/md-dead-link-check/#rate-limiting-and-request-throttling"
         )
+
+    if debug:
+        sys.stdout.flush()
+        print_debug_summary(status)
+        sys.stderr.flush()
 
     if err_nums:
         cat_repeat = 0 if no_color else max(min(err_nums // 10, 5), 1)

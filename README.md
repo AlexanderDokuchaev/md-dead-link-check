@@ -46,6 +46,9 @@ jobs:
       - uses: AlexanderDokuchaev/md-dead-link-check@v1.3.0
 ```
 
+The current Action source passes `--debug` by default for pull requests and full scans. Set `debug: 'false'`
+under `with:` to omit the flag when using a checker that does not support it, including `1.3.0`.
+
 ### Option 2: Pre-Commit
 
 Adding to your `.pre-commit-config.yaml` to integrate in [pre-commit](https://pre-commit.com/) tool
@@ -152,6 +155,10 @@ For further technical details, you can refer to the
 > If your environment lacks proxy configuration (variables like `http_proxy` and `https_proxy`),
 > link retrieval attempts may time out without indicating a failure.
 > To help diagnose this issue, use the `--warn` argument to log all processed links.
+
+Use `md-dead-link-check --debug` to print per-host throttling details and link statistics to stderr.
+Repeated web URLs share one check. The final totals count every checked occurrence, including local links,
+and group errors and warnings separately by message.
 
 ## Configuration
 
