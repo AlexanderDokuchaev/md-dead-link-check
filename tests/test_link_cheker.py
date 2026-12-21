@@ -1,5 +1,8 @@
+import asyncio
 import os
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -11,13 +14,13 @@ from yarl import URL
 
 from md_dead_link_check import link_checker
 from md_dead_link_check.config import Config
-from md_dead_link_check.link_checker import LinkWithDelay
+from md_dead_link_check.link_checker import LinkStatus
 from md_dead_link_check.link_checker import MarkdownInfo
 from md_dead_link_check.link_checker import Status
 from md_dead_link_check.link_checker import StatusInfo
+from md_dead_link_check.link_checker import async_check_links
 from md_dead_link_check.link_checker import check_all_links
 from md_dead_link_check.link_checker import check_web_links
-from md_dead_link_check.link_checker import generate_delays_for_one_domain_links
 from md_dead_link_check.preprocess import LinkInfo
 from md_dead_link_check.preprocess import process_md_file
 
@@ -32,28 +35,26 @@ CLIENT_CONNECTION_ERROR = [
 ]
 
 
-class MockResponse:
-    def __init__(self):
-        self.status = 200
-        self.reason = "OK"
-
-    def raise_for_status(self):
-        pass
-
-
 @pytest.fixture(autouse=True)
-def session_mock(mocker: MockerFixture) -> None:
-    async def get_side_effect(url, *args, **kwargs):
-        if url in ERROR_404:
-            raise ClientResponseError(
-                RequestInfo(url=url, method="GET", headers={}), (), status=404, message="Not Found"
-            )
+def session_mock(mocker: MockerFixture):
+    requests = []
+
+    @asynccontextmanager
+    async def request(method, url, **kwargs):
+        requests.append((method, url))
         if url in CLIENT_CONNECTION_ERROR:
             raise NonHttpUrlClientError(URL(url))
-        return MockResponse()
+        response = mocker.Mock(status=200)
+        if url in ERROR_404:
+            response.status = 404
+            response.raise_for_status.side_effect = ClientResponseError(
+                RequestInfo(url=URL(url), method=method, headers={}), (), status=404, message="Not Found"
+            )
+        yield response
 
-    mocker.patch("aiohttp.ClientSession.get", side_effect=get_side_effect)
-    mocker.patch("aiohttp.ClientSession.head", side_effect=get_side_effect)
+    mocker.patch("aiohttp.ClientSession.get", side_effect=partial(request, "GET"))
+    mocker.patch("aiohttp.ClientSession.head", side_effect=partial(request, "HEAD"))
+    return requests
 
 
 @pytest.mark.parametrize(
@@ -482,23 +483,100 @@ def test_exclude_links(exclude_links):
     assert ret == ref
 
 
-def test_generate_delays_for_one_domain_links():
-    links = ["https://example.com/1", "https://example.com/2", "https://example.com/3", "https://example2.com/1"]
+@pytest.mark.parametrize(
+    "count, delay, budget, waits",
+    [
+        (0, 5, 100, []),
+        (2, 5, 100, []),
+        (3, 5, 100, [5]),
+        (6, 5, 100, [5, 5]),
+        (8, 5, 7, [5, 2]),
+        (6, 0, 100, []),
+        (6, 5, 0, []),
+    ],
+)
+def test_batch_delays(count, delay, budget, waits, mocker):
+    sleep = mocker.patch("asyncio.sleep")
+    links = [f"https://example.com/{index}" for index in range(count)]
+    config = Config(throttle_groups=2, throttle_delay=delay, throttle_max_delay=budget)
+    results = asyncio.run(async_check_links(links, config))
+    assert results == [LinkStatus(link, Status.OK) for link in links]
+    assert sleep.await_args_list == [mocker.call(seconds) for seconds in waits]
 
-    config = Config(throttle_groups=2, throttle_delay=10)
-    ret = generate_delays_for_one_domain_links(links, config)
-    assert ret == [
-        LinkWithDelay("https://example.com/1", 0),
-        LinkWithDelay("https://example.com/2", 0),
-        LinkWithDelay("https://example.com/3", 10),
-        LinkWithDelay("https://example2.com/1", 0),
-    ]
 
-    config = Config(throttle_groups=1, throttle_delay=100, throttle_max_delay=1000)
-    ret = generate_delays_for_one_domain_links(links, config)
-    assert ret == [
-        LinkWithDelay("https://example.com/1", 0),
-        LinkWithDelay("https://example.com/2", 100),
-        LinkWithDelay("https://example.com/3", 200),
-        LinkWithDelay("https://example2.com/1", 0),
-    ]
+def test_host_batches_wait_for_all_checks(mocker):
+    links = [f"https://example.com/{index}" for index in range(6)]
+    config = Config(throttle_groups=2, throttle_delay=5, throttle_max_delay=5)
+    started = []
+    finished = []
+    sessions = set()
+    sleep = mocker.patch("asyncio.sleep")
+    partner_finished = [asyncio.Event() for _ in range(3)]
+
+    async def check(link, session, config):
+        sessions.add(session)
+        assert session.connector.limit == 100
+        assert session.connector.limit_per_host == 2
+        batch, position = divmod(links.index(link), 2)
+        assert len(finished) == batch * 2
+        assert sleep.await_count == min(batch, 1)
+        started.append(link)
+        if position == 0:
+            await partner_finished[batch].wait()
+        else:
+            partner_finished[batch].set()
+        finished.append(link)
+        return LinkStatus(link, Status.OK)
+
+    mocker.patch.object(link_checker, "process_link", check)
+    asyncio.run(asyncio.wait_for(async_check_links(links, config), timeout=2))
+    [session] = sessions
+    assert session.closed
+    assert started == links
+    sleep.assert_awaited_once_with(5)
+
+
+def test_hosts_have_independent_waits(mocker):
+    links = ["https://one.test/a", "https://two.test/a", "http://one.test:8080/b", "https://two.test/b"]
+    config = Config(throttle_groups=1, throttle_delay=5, throttle_max_delay=3)
+    waits = []
+
+    async def run():
+        both_waiting = asyncio.Event()
+
+        async def pause(seconds):
+            waits.append(seconds)
+            if len(waits) == 2:
+                both_waiting.set()
+            await both_waiting.wait()
+
+        mocker.patch("asyncio.sleep", pause)
+        async with asyncio.timeout(2):
+            return await async_check_links(links, config)
+
+    assert asyncio.run(run()) == [LinkStatus(link, Status.OK) for link in links]
+    assert waits == [3, 3]
+
+
+def test_retry_counts_as_one_link(session_mock, mocker):
+    missing = ERROR_404[2]
+    forced = "https://example.com/forced"
+    config = Config(throttle_groups=1, throttle_delay=5, force_get_requests_for_links=[forced])
+    sleep = mocker.patch("asyncio.sleep")
+    path = "test.md"
+    links = [LinkInfo(url, Path(path), line) for line, url in enumerate([missing, forced, missing])]
+    results = check_web_links({path: MarkdownInfo(path, links=links)}, config, [path])
+    assert [result.status for result in results] == [Status.ERROR, Status.OK, Status.ERROR]
+    assert session_mock == [("HEAD", missing), ("GET", missing), ("GET", forced)]
+    sleep.assert_awaited_once_with(5)
+
+
+def test_timeout_completes_batch(mocker):
+    slow = "https://example.com/slow"
+    forced = "https://example.com/forced"
+    config = Config(throttle_groups=1, force_get_requests_for_links=[forced])
+    mocker.patch("aiohttp.ClientSession.head", side_effect=TimeoutError)
+    sleep = mocker.patch("asyncio.sleep")
+    results = asyncio.run(async_check_links([slow, forced], config))
+    assert results == [LinkStatus(slow, Status.WARNING, link_checker.MSG_TIMEOUT), LinkStatus(forced, Status.OK)]
+    sleep.assert_awaited_once_with(config.throttle_delay)
