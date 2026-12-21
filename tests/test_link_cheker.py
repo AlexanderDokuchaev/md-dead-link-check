@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from aiohttp.client_exceptions import NonHttpUrlClientError
 from pytest_mock import MockerFixture
 from yarl import URL
 
+from md_dead_link_check import link_checker
 from md_dead_link_check.config import Config
 from md_dead_link_check.link_checker import LinkWithDelay
 from md_dead_link_check.link_checker import MarkdownInfo
@@ -160,6 +162,47 @@ def test_fails():
     assert ret == ref
 
 
+@pytest.mark.parametrize(
+    "files, directories",
+    (
+        ([], []),
+        (["LICENSE"], ["."]),
+        (
+            ["assets/icons/a.png", "assets/icons/b.png", "assets/fonts/bold.ttf", "assets/icons/a.png"],
+            [".", "assets", "assets/icons", "assets/fonts"],
+        ),
+    ),
+    ids=["empty", "root_file", "shared_ancestors_and_duplicates"],
+)
+def test_index_repo_paths(files, directories):
+    paths = [Path(name) for name in files]
+    assert link_checker._index_repo_paths(paths) == {Path(name) for name in files + directories}
+
+
+def test_index_repo_paths_lazy_reuse(tmp_path, mocker: MockerFixture):
+    index = mocker.spy(link_checker, "_index_repo_paths")
+    source = Path("docs/index.md")
+    target = Path("docs/guide.md")
+    files = [source, target, Path("assets/icons/logo.png")]
+    guide = LinkInfo("guide.md", source, 1)
+    markdowns = {
+        source.as_posix(): MarkdownInfo(source, links=[guide]),
+        target.as_posix(): MarkdownInfo(target),
+    }
+    config = Config(check_web_links=False)
+    expected = [StatusInfo(guide, Status.OK)]
+    assert link_checker.check_path_links(markdowns, tmp_path, config, files) == expected
+    index.assert_not_called()
+
+    logo = LinkInfo("../assets/icons/logo.png", source, 2)
+    directory = LinkInfo("/assets/", target, 1)
+    markdowns[source.as_posix()].links.append(logo)
+    markdowns[target.as_posix()].links.append(directory)
+    expected.extend([StatusInfo(logo, Status.OK), StatusInfo(directory, Status.OK)])
+    assert link_checker.check_path_links(markdowns, tmp_path, config, files) == expected
+    index.assert_called_once_with(files)
+
+
 @dataclass
 class PathLinkCase:
     name: str
@@ -241,6 +284,111 @@ def test_path_link_prefix_not_silently_accepted(case: PathLinkCase):
     md_data = {md_path: MarkdownInfo(Path(md_path), links=[link_info])}
     ret = check_all_links(md_data, Config(check_web_links=False), root_dir, [md_path], case.files_in_repo)
     assert ret == [StatusInfo(link_info, case.status, case.msg)]
+
+
+@pytest.mark.parametrize(
+    "link, message",
+    (
+        ("#CAF%C3%89", None),
+        ("../%C3%A9%20%23.md#CAF%C3%89", None),
+        ("/docs/../é%20%23.md#caf%C3%A9", None),
+        ("/é%20%23.md#missing", "Fragment not found"),
+        ("/assets%20dir/", None),
+        ("%2Fasset.png", None),
+        ("%2Froot.png", "Path not found"),
+        ("/%2Froot.png", None),
+        ("/%2E%2E/outside.md", "Path not found"),
+    ),
+)
+def test_local_url_resolution(tmp_path, link, message):
+    source = Path("docs/index.md")
+    target = Path("é #.md")
+    info = LinkInfo(link, source, 1)
+    markdowns = {
+        source.as_posix(): MarkdownInfo(source, fragments=["café"], links=[info]),
+        target.as_posix(): MarkdownInfo(target, fragments=["café"]),
+    }
+    files = [source, target, Path("assets dir/img.png"), Path("docs/asset.png"), Path("root.png")]
+    result = check_all_links(markdowns, Config(check_web_links=False), tmp_path, list(markdowns), files)
+    assert result == [StatusInfo(info, Status.ERROR if message else Status.OK, message)]
+
+
+@pytest.mark.parametrize(
+    "link, message",
+    (
+        ("/alias.md#missing", "Fragment not found"),
+        ("../alias.md#heading", None),
+        ("/docs/../alias.md#missing", "Fragment not found"),
+        ("/tracked.txt", None),
+        ("/untracked.txt", "Path not added to repository"),
+        ("/outside.txt", "Path not found"),
+    ),
+)
+def test_symlink_resolution(tmp_path, link, message):
+    root = tmp_path / "repo"
+    (root / "docs").mkdir(parents=True)
+    (root / "content.txt").write_text("# Heading\n", encoding="utf8")
+    (root / "local.txt").touch()
+    (tmp_path / "external.txt").touch()
+    (root / "alias.md").symlink_to("content.txt")
+    (root / "tracked.txt").symlink_to("local.txt")
+    (root / "untracked.txt").symlink_to("content.txt")
+    (root / "outside.txt").symlink_to("../external.txt")
+
+    source = Path("docs/index.md")
+    info = LinkInfo(link, source, 1)
+    markdowns = {
+        source.as_posix(): MarkdownInfo(source, links=[info]),
+        "alias.md": process_md_file(Path("alias.md"), root),
+    }
+    files = [source, Path("alias.md"), Path("content.txt"), Path("tracked.txt"), Path("outside.txt")]
+    result = link_checker.check_path_links(markdowns, root, Config(), files)
+    assert result == [StatusInfo(info, Status.ERROR if message else Status.OK, message)]
+
+
+@pytest.mark.parametrize(
+    "candidate, expected",
+    (
+        ("jump/guide.md", "docs/deep/guide.md"),
+        ("jump/../guide.md", "docs/guide.md"),
+        ("jump/../../guide.md", "guide.md"),
+        ("jump/../next/../guide.md", "assets/guide.md"),
+    ),
+)
+def test_resolve_candidate_with_windows_normalization(tmp_path, monkeypatch, candidate, expected):
+    (tmp_path / "docs/deep").mkdir(parents=True)
+    (tmp_path / "assets/deep").mkdir(parents=True)
+    (tmp_path / "jump").symlink_to("docs/deep", target_is_directory=True)
+    (tmp_path / "docs/next").symlink_to("../assets/deep", target_is_directory=True)
+    target = tmp_path / expected
+    target.touch()
+    resolve = Path.resolve
+
+    def normalize_then_resolve(path, strict=False):
+        return resolve(Path(os.path.normpath(path)), strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", normalize_then_resolve)
+    assert link_checker._resolve_candidate(tmp_path / candidate) == resolve(target)
+
+
+@pytest.mark.parametrize("link", ["jump/../guide.md", "/jump/../guide.md"])
+def test_parent_after_symlink_outside_repo(tmp_path, link):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (tmp_path / "deep").mkdir()
+    (tmp_path / "guide.md").touch()
+    (root / "jump").symlink_to("../deep", target_is_directory=True)
+    (root / "guide.md").touch()
+
+    source = Path("index.md")
+    guide = Path("guide.md")
+    info = LinkInfo(link, source, 1)
+    markdowns = {
+        source.as_posix(): MarkdownInfo(source, links=[info]),
+        guide.as_posix(): MarkdownInfo(guide),
+    }
+    result = link_checker.check_path_links(markdowns, root, Config(), [source, guide, Path("jump")])
+    assert result == [StatusInfo(info, Status.ERROR, "Path not found")]
 
 
 def test_exclude_files():
