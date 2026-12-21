@@ -12,7 +12,7 @@ inputs:
   debug:
     description: 'Pass --debug to show throttling details and link statistics'
     required: false
-    default: 'true'
+    default: 'false'
   version:
     description: 'Version of package'
     required: false
