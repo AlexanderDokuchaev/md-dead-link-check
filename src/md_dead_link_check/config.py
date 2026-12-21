@@ -16,7 +16,7 @@ DEFAULT_CATCH_RESPONSE_CODES = [
 @dataclass
 class Config:
     timeout: int = 5
-    catch_response_codes: list[int] = field(default_factory=lambda: DEFAULT_CATCH_RESPONSE_CODES)
+    catch_response_codes: list[int] = field(default_factory=DEFAULT_CATCH_RESPONSE_CODES.copy)
     exclude_links: list[str] = field(default_factory=lambda: [])
     exclude_files: list[str] = field(default_factory=lambda: [])
     force_get_requests_for_links: list[str] = field(default_factory=lambda: [])
@@ -30,6 +30,9 @@ class Config:
 def get_config(root_dir: Path, config_path: Path | None) -> Config:
     if not config_path:
         config_path = root_dir / "pyproject.toml"
+    elif not config_path.is_file():
+        msg = f"Configuration file not found: {config_path}"
+        raise FileNotFoundError(msg)
     config = Config()
 
     if config_path.is_file():
@@ -53,7 +56,7 @@ def get_config(root_dir: Path, config_path: Path | None) -> Config:
         msg = "`throttle_groups` must be an integer greater than or equal to 1."
         raise ValueError(msg)
     if not isinstance(config.throttle_delay, int) or config.throttle_delay < 0:
-        msg = "`throttle_delay` must be a non-negative float or integer."
+        msg = "`throttle_delay` must be a non-negative integer."
         raise ValueError(msg)
     if not isinstance(config.throttle_max_delay, int) or config.throttle_max_delay < 0:
         msg = "`throttle_max_delay` must be a non-negative integer."

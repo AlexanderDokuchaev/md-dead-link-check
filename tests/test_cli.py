@@ -1,0 +1,35 @@
+import sys
+from pathlib import Path
+
+import pytest
+from git import Repo
+
+from md_dead_link_check.__main__ import main
+from md_dead_link_check.link_checker import LinkStatus
+from md_dead_link_check.link_checker import Status
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with Repo.init(tmp_path) as repository:
+        Path("README.md").write_text("[test](https://example.org/missing)")
+        repository.index.add(["README.md"])
+        yield repository
+
+
+@pytest.mark.parametrize("name", ["README.md", "./README.md", "absolute"])
+def test_web_file_selection(repo, name, monkeypatch):
+    async def check(links, config):
+        return [LinkStatus(item.link, Status.ERROR, "404") for item in links]
+
+    filename = str(Path("README.md").resolve()) if name == "absolute" else name
+    monkeypatch.setattr(sys, "argv", ["checker", filename])
+    monkeypatch.setattr("md_dead_link_check.link_checker.async_check_links", check)
+    assert main() == 1
+
+
+@pytest.mark.parametrize("args", [["unknown.md"], ["--config", "missing.toml"]])
+def test_missing_input(repo, args, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["checker", *args])
+    assert main() == 2
