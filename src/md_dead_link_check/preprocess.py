@@ -193,11 +193,13 @@ def process_md_file(path: Path, root_dir: Path) -> MarkdownInfo:
 
 def preprocess_repository(untracked_files: bool) -> tuple[dict[str, MarkdownInfo], Path, list[Path]]:
     repo = Repo(search_parent_directories=True)
-    root_dir = Path(repo.working_dir)
+    root_dir = Path(repo.working_dir).resolve()
 
-    all_files: list[str] = repo.git.ls_files().splitlines()
+    options = ["--cached", "-z"]
     if untracked_files:
-        all_files += repo.untracked_files
+        options.extend(["--others", "--exclude-standard"])
+    paths = repo.git.ls_files(*options).split("\0")
+    all_files = [path for path in paths if path and (root_dir / path).exists()]
 
     list_md_files = find_all_markdowns(all_files)
     md_data = {}

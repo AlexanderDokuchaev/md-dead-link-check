@@ -2,13 +2,39 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from git import Repo
 
 from md_dead_link_check.preprocess import LinkInfo
 from md_dead_link_check.preprocess import detect_headers
 from md_dead_link_check.preprocess import detect_links
 from md_dead_link_check.preprocess import find_all_markdowns
+from md_dead_link_check.preprocess import preprocess_repository
 from md_dead_link_check.preprocess import process_header_to_fragment
 from md_dead_link_check.preprocess import process_md_file
+
+
+@pytest.mark.parametrize("include_untracked", [False, True])
+def test_repository_discovery(tmp_path, monkeypatch, include_untracked):
+    repo = Repo.init(tmp_path)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    tracked = Path("docs/例子 guide.md")
+    untracked = Path("docs/é.md")
+    (tmp_path / tracked).write_text("# 例子", encoding="utf8")
+    (tmp_path / untracked).touch()
+    deleted = docs / "deleted.md"
+    deleted.touch()
+    repo.git.add(tracked.as_posix(), "docs/deleted.md")
+    deleted.unlink()
+    monkeypatch.chdir(docs)
+
+    markdowns, root, files = preprocess_repository(include_untracked)
+
+    assert root == tmp_path.resolve()
+    expected = {tracked, untracked} if include_untracked else {tracked}
+    assert set(files) == expected
+    assert set(markdowns) == {path.as_posix() for path in expected}
+    assert markdowns[tracked.as_posix()].fragments == ["例子"]
 
 
 def test_find_all_markdowns():

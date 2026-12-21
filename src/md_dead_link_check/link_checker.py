@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from fnmatch import fnmatch
 from pathlib import Path
+from urllib.parse import unquote
 from urllib.parse import urlsplit
 
 from aiohttp import ClientSession
@@ -180,6 +181,11 @@ def check_path_links(
 ) -> list[StatusInfo]:
     ret: list[StatusInfo] = []
 
+    root_dir = root_dir.resolve()
+    repo_paths = set(files_in_repo)
+    for file_path in files_in_repo:
+        repo_paths.update(file_path.parents)
+
     for md_file, md_file_info in md_data.items():
         if any(fnmatch(md_file, p) for p in config.exclude_files):
             continue
@@ -199,26 +205,19 @@ def check_path_links(
 
             if split_result.scheme or split_result.netloc:
                 continue
-            fragment = split_result.fragment.lower()
+            path = unquote(split_result.path)
+            fragment = unquote(split_result.fragment).lower()
 
-            if not split_result.path:
+            if not path:
                 if fragment not in md_file_info.fragments:
                     ret.append(StatusInfo(md_link, Status.ERROR, MSG_FRAGMENT_NOT_FOUND))
                     continue
             else:
                 try:
-                    if split_result.path.startswith("/"):
-                        # path from git root dir
-                        abs_path = root_dir / split_result.path[1:]
-                        rel_path = Path(split_result.path[1:])
-                    else:
-                        abs_path = (md_abs_path.parent / split_result.path).resolve()
-                        rel_path = abs_path.relative_to(root_dir)
-                except ValueError:
-                    ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
-                    continue
-
-                if abs_path.as_posix() != abs_path.resolve().as_posix():
+                    base = root_dir if path.startswith("/") else md_abs_path.parent
+                    abs_path = (base / path.lstrip("/")).resolve()
+                    rel_path = abs_path.relative_to(root_dir)
+                except (OSError, RuntimeError, ValueError):
                     ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
                     continue
 
@@ -227,13 +226,10 @@ def check_path_links(
                     if fragment and fragment not in md_data[rel_path.as_posix()].fragments:
                         ret.append(StatusInfo(md_link, Status.ERROR, MSG_FRAGMENT_NOT_FOUND))
                         continue
-                else:
-                    if not any(f == rel_path or rel_path in f.parents for f in files_in_repo):
-                        if abs_path.exists():
-                            ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_ADDED))
-                        else:
-                            ret.append(StatusInfo(md_link, Status.ERROR, MSG_PATH_NOT_FOUND))
-                        continue
+                elif rel_path not in repo_paths:
+                    message = MSG_PATH_NOT_ADDED if abs_path.exists() else MSG_PATH_NOT_FOUND
+                    ret.append(StatusInfo(md_link, Status.ERROR, message))
+                    continue
 
             ret.append(StatusInfo(md_link, Status.OK))
     return ret

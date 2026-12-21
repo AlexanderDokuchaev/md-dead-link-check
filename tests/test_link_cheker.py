@@ -243,6 +243,30 @@ def test_path_link_prefix_not_silently_accepted(case: PathLinkCase):
     assert ret == [StatusInfo(link_info, case.status, case.msg)]
 
 
+@pytest.mark.parametrize(
+    "link, message",
+    (
+        ("#CAF%C3%89", None),
+        ("../%C3%A9%20%23.md#CAF%C3%89", None),
+        ("/docs/../é%20%23.md#caf%C3%A9", None),
+        ("/é%20%23.md#missing", "Fragment not found"),
+        ("/assets%20dir/", None),
+        ("/%2E%2E/outside.md", "Path not found"),
+    ),
+)
+def test_local_url_resolution(tmp_path, link, message):
+    source = Path("docs/index.md")
+    target = Path("é #.md")
+    info = LinkInfo(link, source, 1)
+    markdowns = {
+        source.as_posix(): MarkdownInfo(source, fragments=["café"], links=[info]),
+        target.as_posix(): MarkdownInfo(target, fragments=["café"]),
+    }
+    files = [source, target, Path("assets dir/img.png")]
+    result = check_all_links(markdowns, Config(check_web_links=False), tmp_path, list(markdowns), files)
+    assert result == [StatusInfo(info, Status.ERROR if message else Status.OK, message)]
+
+
 def test_exclude_files():
     path = "tests/test_md_files/fail.md"
     root_dir = Path(__file__).parent.parent
