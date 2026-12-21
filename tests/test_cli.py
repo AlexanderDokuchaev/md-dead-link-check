@@ -29,6 +29,16 @@ def test_web_file_selection(repo, name, monkeypatch):
     assert main() == 1
 
 
+def test_symlink_file_selection(repo, monkeypatch):
+    Path("docs").mkdir()
+    Path("docs/content.txt").write_text("# Guide")
+    Path("docs/guide.md").symlink_to("content.txt")
+    Path("alias").symlink_to("docs", target_is_directory=True)
+    repo.index.add(["docs/content.txt", "docs/guide.md"])
+    monkeypatch.setattr(sys, "argv", ["checker", "alias/guide.md"])
+    assert main() == 0
+
+
 @pytest.mark.parametrize("args", [["unknown.md"], ["--config", "missing.toml"]])
 def test_missing_input(repo, args, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["checker", *args])

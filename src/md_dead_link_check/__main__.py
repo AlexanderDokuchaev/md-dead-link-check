@@ -46,8 +46,8 @@ def args_parser() -> Namespace:
 def main() -> int:
     args = args_parser()
 
-    md_data, repo_dir, files_in_repo = preprocess_repository(untracked_files=args.untrack)
     try:
+        md_data, repo_dir, files_in_repo = preprocess_repository(untracked_files=args.untrack)
         config = get_config(repo_dir, args.config)
         files = normalize_files(args.files, repo_dir)
     except (OSError, ValueError) as error:
