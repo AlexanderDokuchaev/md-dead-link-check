@@ -2,9 +2,12 @@
 
 ## 1.3.0
 
-- Fix link parsing when using angle-bracket syntax
-- Drop python3.9 support
-- Use src layout for package
+- Fixed parsing of links enclosed in angle brackets.
+- Dropped support for Python 3.9.
+- Changed the default Python version for the GitHub Action to 3.14.
+- Switched to the `src` layout for the Python package.
+- Added the `--debug` flag for detailed logging.
+- Limited concurrent HTTP connections using `TCPConnector`.
 
 ## 1.2.0
 
