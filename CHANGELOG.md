@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- Made Python 3.14 the default for the GitHub Action.
+- Added the `--debug` flag for detailed logging.
+- Used `TCPConnector` to limit the number of concurrent HTTP connections.
+- Switched from `mypy` to `ty` for type checking.
+- Fixed issues with local link resolution and Git file discovery.
+- Dropped support for Python 3.10.
+
 ## 1.3.0
 
 - Fix link parsing when using angle-bracket syntax
